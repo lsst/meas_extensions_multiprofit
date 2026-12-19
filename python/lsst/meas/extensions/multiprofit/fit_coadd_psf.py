@@ -19,6 +19,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+__all__ = ["MultiProFitPsfConfig", "MultiProFitPsfTask"]
+
 from typing import ClassVar
 
 import lsst.gauss2d.fit as g2f
