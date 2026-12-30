@@ -1029,12 +1029,13 @@ class CatalogExposurePsfs(fitMB.CatalogExposureInputs, CatalogExposureSourcesABC
             coords = np.argwhere(np.isfinite(img) & (sigma_inv > 0) & np.isfinite(sigma_inv))
             if len(coords) == 0:
                 return None
-            x_min, y_min = coords.min(axis=0)
-            x_max, y_max = coords.max(axis=0)
+            # The first axis of the arrays is y.
+            y_min, x_min = coords.min(axis=0)
+            y_max, x_max = coords.max(axis=0)
             x_max += 1
             y_max += 1
 
-            if (x_min > 0) or (y_min > 0) or (x_max < img.shape[0]) or (y_max < img.shape[1]):
+            if (x_min > 0) or (y_min > 0) or (x_max < img.shape[1]) or (y_max < img.shape[0]):
                 # Ensure the nominal centroid is still inside the box
                 # ... although it's a bad sign if that row/column is all bad
                 x_cen = source["slot_Centroid_x"] - x_min_bbox
@@ -1045,9 +1046,9 @@ class CatalogExposurePsfs(fitMB.CatalogExposureInputs, CatalogExposureSourcesABC
                 y_max = max(y_max, int(np.ceil(y_cen)))
                 x_min_bbox += x_min
                 y_min_bbox += y_min
-                img = img[x_min:x_max, y_min:y_max]
-                sigma_inv = sigma_inv[x_min:x_max, y_min:y_max]
-                mask = mask[x_min:x_max, y_min:y_max]
+                img = img[y_min:y_max, x_min:x_max]
+                sigma_inv = sigma_inv[y_min:y_max, x_min:x_max]
+                mask = mask[y_min:y_max, x_min:x_max]
 
         mask[~np.isfinite(img) | ~np.isfinite(sigma_inv)] = False
         sigma_inv[~mask] = 0

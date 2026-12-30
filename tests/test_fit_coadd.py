@@ -20,6 +20,7 @@
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 import os
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -28,9 +29,12 @@ from astropy.table import Table
 import lsst.gauss2d.fit as g2f
 import lsst.meas.extensions.multiprofit.fit_coadd_multiband as fitCMB
 import lsst.meas.extensions.multiprofit.fit_coadd_psf as fitCP
-from lsst.afw.image import ExposureF
-from lsst.afw.table import SourceCatalog
+from lsst.afw.detection import Footprint, makeHeavyFootprint
+from lsst.afw.geom import SpanSet
+from lsst.afw.image import ExposureF, PhotoCalib
+from lsst.afw.table import SourceCatalog, SourceTable
 from lsst.daf.butler.formatters.parquet import arrow_to_astropy
+from lsst.geom import Box2I, Extent2I, Point2I
 from lsst.multiprofit.componentconfig import (
     CentroidConfig,
     GaussianComponentConfig,
@@ -256,6 +260,42 @@ def source_fits_all(
         source_fit_ser_results,
         source_fit_ser_shapelet_psf_results,
     )
+
+
+@pytest.mark.parametrize("n_columns_bad, n_rows_bad", [(0, 0), (3, 0), (0, 2), (4, 1)])
+def test_deblended_child_cropped(n_columns_bad, n_rows_bad):
+    """Test that the image of a deblended child stays at the same position if
+    unusable pixels at its edges are cropped.
+    """
+    bbox = Box2I(Point2I(500, 328), Extent2I(25, 21))
+    exposure = ExposureF(Box2I(Point2I(400, 250), Extent2I(200, 200)))
+    exposure.setPhotoCalib(PhotoCalib(1.0))
+    # Every pixel has a unique value, so that a shift cannot go unnoticed.
+    exposure.image.array[:] = np.arange(200 * 200).reshape(200, 200)
+    exposure.variance.array[:] = 1.0
+    exposure.variance[bbox].array[:, :n_columns_bad] = np.nan
+    exposure.variance[bbox].array[:n_rows_bad, :] = np.nan
+
+    schema = SourceTable.makeMinimalSchema()
+    schema.addField("centroid_x", type="D")
+    schema.addField("centroid_y", type="D")
+    schema.addField("centroid_flag", type="Flag")
+    schema.getAliasMap().set("slot_Centroid", "centroid")
+    source = SourceCatalog(schema).addNew()
+    source["centroid_x"], source["centroid_y"] = 512.0, 338.0
+    source["parent"] = 1
+    source.setFootprint(makeHeavyFootprint(Footprint(SpanSet(bbox)), exposure.maskedImage))
+
+    inputs = SimpleNamespace(
+        exposure=exposure, config_fit=SimpleNamespace(mask_names_zero=[]), channel=channel
+    )
+    observation = fitCMB.CatalogExposurePsfs.get_source_observation(inputs, source)
+    image = observation.image.data
+    assert image.shape == (21 - n_rows_bad, 25 - n_columns_bad)
+    x_min, y_min = int(observation.image.coordsys.x_min), int(observation.image.coordsys.y_min)
+    assert (x_min, y_min) == (500 + n_columns_bad, 328 + n_rows_bad)
+    bbox_cropped = Box2I(Point2I(x_min, y_min), Extent2I(image.shape[1], image.shape[0]))
+    np.testing.assert_allclose(image, exposure.image[bbox_cropped].array, rtol=1e-6)
 
 
 def test_psf_fits(psf_fit_results):
